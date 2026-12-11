@@ -16,6 +16,7 @@
 import * as cheerio from "cheerio";
 import { createRequire } from "module";
 import { fetchAvecRetry } from "./fetchUtils.js";
+import { extraireDernierBeigeBook, extraireDernierMPR } from "./fedLiens.js";
 
 const require = createRequire(import.meta.url);
 const { PDFParse } = require("pdf-parse");
@@ -150,14 +151,23 @@ async function testDiscours() {
   return { texte: await scraperPage(dernier.lien), pubDate: dernier.pubDate, source: dernier.lien };
 }
 
+// FIX (10/12/2026) : ces deux categories renvoyaient de vieux documents
+// (Beige Book de janvier 2026, MPR de mars 2024) avec pubDate null, donc
+// jamais analysees. Voir scrapers/fedLiens.js pour le detail et les tests.
+async function lirePageHTML(url) {
+  const response = await fetchAvecRetry(url);
+  if (!response.ok) throw new Error(`Échec lecture page de découverte (${url}) : HTTP ${response.status}`);
+  return await response.text();
+}
+
 async function testMonetaryPolicyReport() {
-  const url = await trouverDernierLien(FED_MPR_DEFAULT, "mpr-summary.htm");
-  return { texte: await scraperPage(url), pubDate: null, source: url };
+  const { url, pubDate } = extraireDernierMPR(await lirePageHTML(FED_MPR_DEFAULT));
+  return { texte: await scraperPage(url), pubDate, source: url };
 }
 
 async function testBeigeBook() {
-  const url = await trouverDernierLien(FED_BEIGE_BOOK_DEFAULT, "beigebook");
-  return { texte: await scraperPage(url), pubDate: null, source: url };
+  const { url, pubDate } = extraireDernierBeigeBook(await lirePageHTML(FED_BEIGE_BOOK_DEFAULT));
+  return { texte: await scraperPage(url), pubDate, source: url };
 }
 
 const CATEGORIES_TEST = {
