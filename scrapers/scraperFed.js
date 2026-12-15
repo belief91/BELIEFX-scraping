@@ -25,6 +25,7 @@
 import * as cheerio from "cheerio";
 import { createRequire } from "module";
 import { fetchAvecRetry } from "./fetchUtils.js";
+import { extraireDernierBeigeBook, extraireDernierMPR } from "./fedLiens.js";
 
 const require = createRequire(import.meta.url);
 const { PDFParse } = require("pdf-parse");
@@ -223,13 +224,22 @@ async function scraperDiscours() {
   return await scraperPage(dernier.lien);
 }
 
+// FIX (12/12/2026) : memes defauts que testScraperFed.js (premier lien de la
+// page = le plus ANCIEN : Beige Book de janvier, MPR de mars 2024). Voir
+// scrapers/fedLiens.js.
+async function lirePageHTML(url) {
+  const response = await fetchAvecRetry(url);
+  if (!response.ok) throw new Error(`Échec lecture page de découverte (${url}) : HTTP ${response.status}`);
+  return await response.text();
+}
+
 async function scraperMonetaryPolicyReport() {
-  const url = await trouverDernierLien(FED_MPR_DEFAULT, "mpr-summary.htm");
+  const { url } = extraireDernierMPR(await lirePageHTML(FED_MPR_DEFAULT));
   return await scraperPage(url);
 }
 
 async function scraperBeigeBook() {
-  const url = await trouverDernierLien(FED_BEIGE_BOOK_DEFAULT, "beigebook");
+  const { url } = extraireDernierBeigeBook(await lirePageHTML(FED_BEIGE_BOOK_DEFAULT));
   return await scraperPage(url);
 }
 

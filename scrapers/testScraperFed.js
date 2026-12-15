@@ -17,6 +17,7 @@ import * as cheerio from "cheerio";
 import { createRequire } from "module";
 import { fetchAvecRetry } from "./fetchUtils.js";
 import { extraireDernierBeigeBook, extraireDernierMPR } from "./fedLiens.js";
+import { extraireParagraphesDiscours, assemblerDiscoursRecents } from "./fedDiscours.js";
 
 const require = createRequire(import.meta.url);
 const { PDFParse } = require("pdf-parse");
@@ -144,11 +145,18 @@ async function testPresseConference() {
   return { texte: await extraireTextePDF(urlPDF), pubDate: statement.pubDate, source: urlPDF };
 }
 
+// FIX (12/12/2026) : lecture des N discours les plus recents (et non du seul
+// premier item du flux) + texte debarrasse des marqueurs de notes, titres de
+// section et references bibliographiques. Voir scrapers/fedDiscours.js.
+async function lireTexteDiscours(url) {
+  const response = await fetchAvecRetry(url);
+  if (!response.ok) throw new Error(`Échec scraping page (${url}) : HTTP ${response.status}`);
+  return extraireParagraphesDiscours(await response.text()).join("\n\n");
+}
+
 async function testDiscours() {
   const items = await lireItemsRSS(FED_SPEECHES_RSS);
-  if (items.length === 0) throw new Error("Discours : aucun item dans le flux");
-  const dernier = items[0];
-  return { texte: await scraperPage(dernier.lien), pubDate: dernier.pubDate, source: dernier.lien };
+  return await assemblerDiscoursRecents(items, lireTexteDiscours);
 }
 
 // FIX (10/12/2026) : ces deux categories renvoyaient de vieux documents
