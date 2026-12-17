@@ -9,16 +9,25 @@
 // discours individuels que se voit une derive de ton avant la decision.
 // On lit donc les N discours les plus recents ; la deduplication par hash
 // et par URL (bc_documents) evite tout doublon cote flux.
+//
+// Structure REELLE des pages (observee sur le discours de Cook du
+// 11/12/2026) - le nettoyage en depend :
+//   - un titre de section est un <strong> (parfois <strong><em>) a
+//     l'INTERIEUR du meme <p> que le texte qui suit, separe par un <br> :
+//     <p><strong>Titre</strong><br>Texte...</p>
+//   - un marqueur de note est <a href="#fn6" title="footnote 6">6</a>
+//   - une note de bas de page est un paragraphe qui se termine par un lien
+//     <a href="#f6">Return to text</a>
 
 import * as cheerio from "cheerio";
-import { nettoyerParagraphesDiscours, retirerMarqueursNotes } from "./fedNettoyage.js";
+import { estTitreDeSection, estNoteDeReference, nettoyerParagraphesDiscours, retirerMarqueursNotes } from "./fedNettoyage.js";
 
 export const NB_DISCOURS_RECENTS = 5;
 
 /**
- * Paragraphes propres d'une page de discours : sans marqueurs de notes
- * (<sup>, ancres numeriques), sans titres de section, sans references
- * bibliographiques.
+ * Paragraphes propres d'une page de discours : sans marqueurs de notes,
+ * sans titres de section (meme colles au texte par un <br>), sans notes de
+ * bas de page de type reference.
  */
 export function extraireParagraphesDiscours(html, selecteur = "#article p") {
   const $ = cheerio.load(html);
@@ -26,14 +35,36 @@ export function extraireParagraphesDiscours(html, selecteur = "#article p") {
 
   $(selecteur).each((_, el) => {
     const $el = $(el).clone();
-    $el.find("sup").remove();
+
+    // Liens : "Return to text" = note de bas de page ; ancres numeriques = marqueurs de notes
+    let estNote = false;
     $el.find("a").each((__, a) => {
       const texteLien = $(a).text().trim();
       const href = $(a).attr("href") || "";
+      if (/^return to text$/i.test(texteLien)) { estNote = true; $(a).remove(); return; }
       if (/^\[?\d{1,3}\]?$/.test(texteLien) && (href.startsWith("#") || /foot|fn/i.test(href))) $(a).remove();
     });
-    const texte = retirerMarqueursNotes($el.text().replace(/\s+/g, " ").trim());
-    if (texte.length > 0) paragraphes.push(texte);
+    $el.find("sup").remove();
+
+    // Titre en gras en tete de paragraphe, avec ou sans <br> derriere
+    const premierBloc = $el.children("strong, b").first();
+    if (premierBloc.length && estTitreDeSection(premierBloc.text().replace(/\s+/g, " ").trim())) {
+      const avant = $el.contents().filter((__, n) => !(n.type === "text" && !n.data.trim())).first();
+      if (avant.length && avant[0] === premierBloc[0]) premierBloc.remove();
+    }
+
+    // <br> = vraie coupure : "Titre<br>Texte" ne doit jamais devenir "TitreTexte"
+    $el.find("br").replaceWith("\n");
+    const segments = $el
+      .text()
+      .split(/\n+/)
+      .map((s) => s.replace(/\s+/g, " ").trim())
+      .filter((s) => s.length > 0 && !estTitreDeSection(s));
+
+    const texte = retirerMarqueursNotes(segments.join(" "));
+    if (texte.length === 0) return;
+    if (estNote && estNoteDeReference(texte)) return;
+    paragraphes.push(texte);
   });
 
   return nettoyerParagraphesDiscours(paragraphes);
