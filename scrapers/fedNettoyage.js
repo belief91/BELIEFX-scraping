@@ -17,7 +17,7 @@
 // vaut une reference en trop qu'une phrase de politique monetaire perdue).
 
 const MOTS_BIBLIO =
-  /\b(Journal of|Working Paper|Discussion Paper|NBER|FEDS Notes?|Staff Report|Staff Papers?|speech delivered|remarks at|Review of Economic|Quarterly Journal|American Economic Review|Brookings Papers?|SSRN|arXiv|doi\.org|pp\.|vol\.|No\. \d+)\b/i;
+  /\b(Journal of|Working Paper|Discussion Paper|NBER|FEDS Notes?|Staff Report|Staff Papers?|speech delivered|remarks at|Review of Economic|Quarterly Journal|American Economic Review|Brookings Papers?|SSRN|arXiv|doi\.org|pp\.|vol\.|No\. \d+|(?:lecture|speech|remarks|testimony|presentation|paper) (?:delivered|presented) at)\b/i;
 const AUTEUR_ANNEE_TITRE = /\(\d{4}[a-z]?\)\s*[,.]?\s*["“«]/;
 // Reference "auteur (annee), \"titre\"" EN TETE de paragraphe : numero de note
 // facultatif, "See"/"See also" facultatif, suite de noms, (AAAA), guillemet.
@@ -37,6 +37,11 @@ export function estParagrapheBibliographique(texte) {
   return false;
 }
 
+const TITRES_UN_MOT = new Set([
+  "introduction", "conclusion", "conclusions", "background", "overview", "summary",
+  "outlook", "context", "closing", "acknowledgments", "acknowledgements", "appendix",
+]);
+
 const MOTS_VIDES = new Set(["of", "and", "the", "in", "to", "for", "a", "an", "on", "by", "with", "at", "from", "as", "or", "vs", "versus", "&"]);
 
 /**
@@ -53,7 +58,10 @@ export function estTitreDeSection(texte) {
   if (/[.!?]\s+\S/.test(t)) return false;
   if (!/^[A-Z0-9]/.test(t)) return false;
   const mots = t.split(/\s+/);
-  if (mots.length < 2 || mots.length > 14) return false;
+  // Titre d'un seul mot : uniquement les intitules de section usuels (un mot
+  // en gras isole comme "Inflation" est de l'emphase, pas un titre)
+  if (mots.length === 1) return TITRES_UN_MOT.has(t.toLowerCase());
+  if (mots.length > 14) return false;
   const significatifs = mots.filter((m) => !MOTS_VIDES.has(m.toLowerCase()));
   if (significatifs.length < 2) return false;
   const majuscules = significatifs.filter((m) => /^[A-Z0-9“"(]/.test(m)).length;
@@ -67,6 +75,25 @@ export function estTitreDeSection(texte) {
  */
 export function retirerMarqueursNotes(texte) {
   return String(texte || "").replace(/(?<=[a-z”")])([.!?])\d{1,3}(?=\s+[A-Z“"(])/g, "$1");
+}
+
+/**
+ * Note de bas de page (paragraphe qui porte un lien "Return to text") : on
+ * l'ecarte si c'est une REFERENCE (renvoi "See ...", lien web, (PDF),
+ * discours/rapport cite...). Une note explicative sans reference est gardee :
+ * elle passera ensuite par le filtre de mots-cles comme tout le reste.
+ */
+export function estNoteDeReference(texte) {
+  const t = (texte || "").trim();
+  if (!t) return false;
+  return (
+    estParagrapheBibliographique(t) ||
+    /^\s*(?:\d{1,3}[.)]?\s*)?See\b/i.test(t) ||
+    /https?:\/\/|\(PDF\)/i.test(t) ||
+    MOTS_BIBLIO.test(t) ||
+    (/["“][^"”]{8,}["”]/.test(t) && /\b(19|20)\d{2}\b/.test(t)) ||
+    /\b(?:lecture|speech|remarks|testimony|presentation|paper|report)\b[^.]{0,60}\b(?:delivered|presented|published)\b/i.test(t)
+  );
 }
 
 export function nettoyerParagraphesDiscours(paragraphes) {
