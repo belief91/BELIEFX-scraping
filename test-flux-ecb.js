@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { creerScraperFluxECB } from "./scrapers/fluxScraperECB.js";
 import { extraireParagraphesDiscoursECB, locuteurDepuisTitre, estLienDiscoursECB } from "./scrapers/ecbDiscours.js";
+import { extraireDernierFSR, extraireDernierBulletin, extraireDernierCompteRendu, extrairePubDatePage } from "./scrapers/ecbLiens.js";
 
 const B = "https://www.ecb.europa.eu//press";
 const ITEMS = [
@@ -31,15 +32,26 @@ const PAGE_DISCOURS = `<html><body><nav><p>Menu cookie banner</p></nav><main>
 <div class="footnotes"><p>2. For more on interest rate policy see ECB (2026), “Monetary policy statement”, Berlin.</p></div>
 </main></body></html>`;
 
-const pages = new Map();
-const lirePage = async (url) => { pages.set(url, (pages.get(url) || 0) + 1); return PAGE_DISCOURS; };
-let appelsDelegue = 0;
-const delegue = async () => { appelsDelegue++; return { texte: "x", pubDate: null, source: null }; };
+// Pages de decouverte / documents periodiques (structure de liens reelle ; bruit de navigation inclus)
+const NAV = `<a href="/press/pubbydate/html/index.en.html">Browse all</a><a href="/mopo/decisions/html/index.en.html">Decisions</a>`;
+const INDEX_FSR = `<html><body>${NAV}<a href="/press/financial-stability-publications/fsr/html/ecb.fsr202605~aaaaaaaaaa.en.html">May 2026</a><a href="/press/financial-stability-publications/fsr/html/ecb.fsr202611~e03b919d36.en.html">Nov 2026</a><a href="/press/financial-stability-publications/fsr/html/ecb.fsr202511~bbbbbbbbbb.en.html">Nov 2025</a></body></html>`;
+const INDEX_EB = `<html><body>${NAV}<a href="/press/economic-bulletin/html/eb202607.en.html">7/2026</a><a href="/press/economic-bulletin/html/eb202608.en.html">8/2026</a><a href="/press/economic-bulletin/html/eb202606.en.html">6/2026</a></body></html>`;
+const INDEX_COMPTES = `<html><body>${NAV}<a href="/press/accounts/2026/html/ecb.mg260122~5ca84e0f51.en.html">Jan</a><a href="/press/accounts/2026/html/ecb.mg261126~cccccccccc.en.html">Nov</a><a href="/press/accounts/2025/html/ecb.mg251218~dddddddddd.en.html">Dec 2025</a></body></html>`;
+const AVEC_DATE = (d) => `<html><head><meta property="article:published_time" content="${d}"></head><body><main><p>Financial stability risks remain elevated.</p></main></body></html>`;
+const PAGES = new Map([
+  ["https://www.ecb.europa.eu/press/financial-stability-publications/fsr/html/index.en.html", INDEX_FSR],
+  ["https://www.ecb.europa.eu/press/financial-stability-publications/fsr/html/ecb.fsr202611~e03b919d36.en.html", AVEC_DATE("2026-11-18")],
+  ["https://www.ecb.europa.eu/press/economic-bulletin/html/index.en.html", INDEX_EB],
+  ["https://www.ecb.europa.eu/press/economic-bulletin/html/eb202608.en.html", "<html><body><main><p>Bulletin sans meta de date.</p></main></body></html>"],
+  ["https://www.ecb.europa.eu/press/accounts/html/index.en.html", INDEX_COMPTES],
+  ["https://www.ecb.europa.eu/press/accounts/2026/html/ecb.mg261126~cccccccccc.en.html", "<html><body><main><p>The Governing Council discussed inflation.</p></main></body></html>"],
+]);
+const lirePage = async (url) => PAGES.get(url) ?? PAGE_DISCOURS;
 
 let ok = 0;
 const test = async (nom, fn) => { await fn(); ok++; console.log(`  ok  ${nom}`); };
 
-const scraper = creerScraperFluxECB({ lireRSS: async () => ITEMS, lirePage, delegue });
+const scraper = creerScraperFluxECB({ lireRSS: async () => ITEMS, lirePage });
 
 await test("statement = communique de decision ecb.mp (pas la declaration)", async () => {
   const r = await scraper("statement");
@@ -78,14 +90,46 @@ await test("nettoyage : marqueurs de notes, crochets vides, notes et date d'en-t
 });
 
 await test("statement absent de la fenetre RSS : erreur, JAMAIS de repli sur la declaration", async () => {
-  const sansCommunique = creerScraperFluxECB({ lireRSS: async () => ITEMS.filter((i) => !i.lien.includes("ecb.mp")), lirePage, delegue });
+  const sansCommunique = creerScraperFluxECB({ lireRSS: async () => ITEMS.filter((i) => !i.lien.includes("ecb.mp")), lirePage });
   await assert.rejects(() => sansCommunique("statement"), /aucun item/);
-  assert.equal(appelsDelegue, 0);
 });
 
-await test("minutes / bulletin / FSR delegues au scraper existant, categorie inconnue refusee", async () => {
-  for (const c of ["minutes", "monetaryPolicyReport", "beigeBook"]) await scraper(c);
-  assert.equal(appelsDelegue, 3);
+await test("minutes : lien du compte rendu dans le RSS si present, sinon page de decouverte (le plus recent par date)", async () => {
+  const dansRss = creerScraperFluxECB({
+    lireRSS: async () => [{ titre: "Account", lien: `${B}/accounts/2026/html/ecb.mg261126~cccccccccc.en.html`, pubDate: "Thu, 26 Nov 2026 10:00:00 +0100" }],
+    lirePage,
+  });
+  const a = await dansRss("minutes");
+  assert.match(a.source, /ecb\.mg261126/);
+  assert.equal(a.pubDate, "Thu, 26 Nov 2026 10:00:00 +0100");
+  const r = await scraper("minutes"); // aucun compte rendu dans ITEMS -> page de decouverte
+  assert.match(r.source, /ecb\.mg261126~cccccccccc/);
+  assert.equal(r.pubDate, "Thu, 26 Nov 2026 00:00:00 GMT");
+  assert.match(r.texte, /Governing Council discussed inflation/);
+});
+
+await test("FSR : numero le plus recent (tri explicite) + vraie date lue dans la page", async () => {
+  const r = await scraper("beigeBook");
+  assert.match(r.source, /ecb\.fsr202611~e03b919d36/);
+  assert.equal(r.pubDate, "Wed, 18 Nov 2026 00:00:00 GMT");
+});
+
+await test("Economic Bulletin : numero le plus recent ; sans date de publication dans la page -> erreur, jamais de date inventee", async () => {
+  await assert.rejects(() => scraper("monetaryPolicyReport"), /date de publication introuvable/);
+});
+
+await test("ecbLiens : tri, deux nommages du Bulletin, erreurs explicites, liens de navigation ignores", async () => {
+  assert.match(extraireDernierFSR(INDEX_FSR), /ecb\.fsr202611~e03b919d36\.en\.html$/);
+  assert.match(extraireDernierBulletin(INDEX_EB), /eb202608\.en\.html$/);
+  assert.match(extraireDernierBulletin(`<a href="/press/economic-bulletin/html/ecb.eb202609~abc123.en.html">x</a>${INDEX_EB}`), /ecb\.eb202609~abc123/);
+  assert.equal(extraireDernierCompteRendu(INDEX_COMPTES).pubDate, "Thu, 26 Nov 2026 00:00:00 GMT");
+  assert.throws(() => extraireDernierFSR(`<html>${NAV}</html>`), /aucun lien/);
+  assert.throws(() => extraireDernierCompteRendu("<html></html>"), /aucun lien/);
+  assert.equal(extrairePubDatePage(AVEC_DATE("2026-11-18")), "Wed, 18 Nov 2026 00:00:00 GMT");
+  assert.equal(extrairePubDatePage("<html></html>"), null);
+});
+
+await test("categorie inconnue refusee", async () => {
   await assert.rejects(() => scraper("nimporte"), /inconnue/);
 });
 
