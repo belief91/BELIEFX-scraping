@@ -19,6 +19,9 @@
 //
 // Sans pubDate, bc-daily-package ignore le document : on prefere donc echouer
 // bruyamment que renvoyer un document sans date.
+//
+// Formats : les liens HTML et PDF sont reconnus ; a numero egal la version HTML est
+// preferee (sa date de publication est lisible dans la page, pas celle d'un PDF).
 
 import * as cheerio from "cheerio";
 
@@ -45,9 +48,10 @@ export function extrairePubDatePage(html) {
   return m ? pubDateDepuisJour(m[1], m[2], m[3]) : null;
 }
 
+// Le plus recent ; a numero egal, la version HTML est preferee au PDF.
 function plusRecent(candidats, cle, erreur) {
   if (candidats.length === 0) throw new Error(erreur);
-  return candidats.sort((a, b) => b[cle] - a[cle])[0];
+  return candidats.sort((a, b) => b[cle] - a[cle] || Number(a.pdf) - Number(b.pdf))[0];
 }
 
 function liens(html) {
@@ -64,8 +68,8 @@ function liens(html) {
 export function extraireDernierFSR(html) {
   const candidats = [];
   for (const href of liens(html)) {
-    const m = href.match(/\/fsr\/html\/ecb\.fsr(\d{4})(\d{2})~[0-9a-f]+\.en\.html$/i);
-    if (m) candidats.push({ url: urlAbsolue(href), cle: Number(m[1] + m[2]) });
+    const m = href.match(/\/fsr\/(?:html|pdf)\/ecb\.fsr(\d{4})(\d{2})~[0-9a-f]+\.en\.(html|pdf)$/i);
+    if (m) candidats.push({ url: urlAbsolue(href), cle: Number(m[1] + m[2]), pdf: /pdf/i.test(m[3]) });
   }
   return plusRecent(candidats, "cle", "Financial Stability Review : aucun lien ecb.fsrAAAAMM~hash.en.html sur la page de decouverte").url;
 }
@@ -74,8 +78,8 @@ export function extraireDernierFSR(html) {
 export function extraireDernierBulletin(html) {
   const candidats = [];
   for (const href of liens(html)) {
-    const m = href.match(/\/economic-bulletin\/html\/(?:ecb\.)?eb(\d{4})(\d{2})(?:~[0-9a-f]+)?\.en\.html$/i);
-    if (m) candidats.push({ url: urlAbsolue(href), cle: Number(m[1] + m[2]) });
+    const m = href.match(/\/economic-bulletin\/(?:html|pdf)\/(?:ecb\.)?eb(\d{4})(\d{2})(?:~[0-9a-f]+)?\.en\.(html|pdf)$/i);
+    if (m) candidats.push({ url: urlAbsolue(href), cle: Number(m[1] + m[2]), pdf: /pdf/i.test(m[3]) });
   }
   return plusRecent(candidats, "cle", "Economic Bulletin : aucun lien ebAAAANN.en.html sur la page de decouverte").url;
 }
@@ -84,8 +88,8 @@ export function extraireDernierBulletin(html) {
 export function extraireDernierCompteRendu(html) {
   const candidats = [];
   for (const href of liens(html)) {
-    const m = href.match(/\/press\/accounts\/\d{4}\/html\/ecb\.mg(\d{2})(\d{2})(\d{2})~[0-9a-f]+\.en\.html$/i);
-    if (m) candidats.push({ url: urlAbsolue(href), cle: Number(m[1] + m[2] + m[3]), aa: m[1], mm: m[2], jj: m[3] });
+    const m = href.match(/\/press\/accounts\/\d{4}\/(?:html|pdf)\/ecb\.mg(\d{2})(\d{2})(\d{2})~[0-9a-f]+\.en\.(html|pdf)$/i);
+    if (m) candidats.push({ url: urlAbsolue(href), cle: Number(m[1] + m[2] + m[3]), aa: m[1], mm: m[2], jj: m[3], pdf: /pdf/i.test(m[4]) });
   }
   const d = plusRecent(candidats, "cle", "Compte rendu : aucun lien ecb.mgAAMMJJ~hash.en.html sur la page de decouverte");
   return { url: d.url, pubDate: pubDateDepuisJour(`20${d.aa}`, d.mm, d.jj) };
