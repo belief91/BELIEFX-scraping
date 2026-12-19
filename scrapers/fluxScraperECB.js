@@ -12,10 +12,11 @@
 //                          la decision de taux = le "FOMC statement"
 //   presseConference     : "Monetary policy statement (with Q&A)" (ecb.is<AAMMJJ>),
 //                          la declaration de la Presidente + questions-reponses
-//   minutes              : Monetary policy account (ecb.mg...)
+//   minutes              : Monetary policy account (ecb.mg...) : RSS puis page de decouverte
 //   discours             : les N discours recents (ecb.sp...), avec locuteur
 //   monetaryPolicyReport : Economic Bulletin ; beigeBook : Financial Stability Review
-//                          (inchanges : delegues a scraperECB.js)
+//                          (pages de decouverte + vraie date, voir scrapers/ecbLiens.js,
+//                          comme fedLiens.js)
 //
 // Decision et conference sont deux documents distincts, comme statement et
 // conference de presse a la Fed. Avec l'ancien mapping (meme page pour les
@@ -28,10 +29,14 @@
 
 import * as cheerio from "cheerio";
 import { fetchAvecRetry } from "./fetchUtils.js";
-import { scraperECBAvecMeta } from "./scraperECB.js";
 import { extraireParagraphesDiscoursECB, assemblerDiscoursRecentsECB, normaliserLienECB } from "./ecbDiscours.js";
+import { extraireDernierFSR, extraireDernierBulletin, extraireDernierCompteRendu, extrairePubDatePage } from "./ecbLiens.js";
 
 const ECB_PRESS_RSS = "https://www.ecb.europa.eu/rss/press.html";
+// Pages de decouverte (equivalents de mpr_default.htm / beige-book-default.htm de la Fed)
+const ECB_ACCOUNTS_INDEX = "https://www.ecb.europa.eu/press/accounts/html/index.en.html";
+const ECB_BULLETIN_INDEX = "https://www.ecb.europa.eu/press/economic-bulletin/html/index.en.html";
+const ECB_FSR_INDEX = "https://www.ecb.europa.eu/press/financial-stability-publications/fsr/html/index.en.html";
 
 const RE_COMMUNIQUE_DECISION = /\/press\/pr\/date\/\d{4}\/html\/ecb\.mp\d{6}(?:_\d+)?~[0-9a-f]+\.en\.html?$/i;
 const RE_DECLARATION = /\/press\/press_conference\/monetary-policy-statement\/\d{4}\/html\/ecb\.is\d{6}(?:_\d+)?~[0-9a-f]+\.en\.html?$/i;
@@ -76,7 +81,6 @@ export function creerScraperFluxECB(deps = {}) {
   const {
     lireRSS: lireRSSBrut = () => lireItemsRSS(ECB_PRESS_RSS),
     lirePage = lirePageHTML,
-    delegue = scraperECBAvecMeta,
   } = deps;
 
   // Les liens du flux contiennent "ecb.europa.eu//press" : normalises une fois pour toutes
@@ -101,13 +105,33 @@ export function creerScraperFluxECB(deps = {}) {
     return await assemblerDiscoursRecentsECB(items, async (url) => extraireParagraphesDiscoursECB(await lirePage(url)).join("\n\n"));
   }
 
+  // Comptes rendus : RSS d'abord (lien exact, meme fenetre que statement), puis page de
+  // decouverte. Date = celle du nom du fichier (ecb.mgAAMMJJ).
+  const RE_COMPTE_RENDU = /\/press\/accounts\/\d{4}\/html\/ecb\.mg\d{6}~[0-9a-f]+\.en\.html$/i;
+  async function minutes() {
+    const items = await lireRSS();
+    const compteRendu = items.find((it) => RE_COMPTE_RENDU.test(it.lien));
+    if (compteRendu) return { texte: paragraphesPage(await lirePage(compteRendu.lien)), pubDate: compteRendu.pubDate, source: compteRendu.lien };
+    const { url, pubDate } = extraireDernierCompteRendu(await lirePage(ECB_ACCOUNTS_INDEX));
+    return { texte: paragraphesPage(await lirePage(url)), pubDate, source: url };
+  }
+
+  // Publications periodiques : dernier numero de la page de decouverte + vraie date de la page.
+  async function publicationPeriodique(urlIndex, extraireLien, nom) {
+    const url = extraireLien(await lirePage(urlIndex));
+    const html = await lirePage(url);
+    const pubDate = extrairePubDatePage(html);
+    if (!pubDate) throw new Error(`${nom} : date de publication introuvable dans la page ${url} (document ignore plutot que date inventee)`);
+    return { texte: paragraphesPage(html), pubDate, source: url };
+  }
+
   const CATEGORIES = {
     statement,
     presseConference,
-    minutes: () => delegue("minutes"),
+    minutes,
     discours,
-    monetaryPolicyReport: () => delegue("monetaryPolicyReport"),
-    beigeBook: () => delegue("beigeBook"),
+    monetaryPolicyReport: () => publicationPeriodique(ECB_BULLETIN_INDEX, extraireDernierBulletin, "Economic Bulletin"),
+    beigeBook: () => publicationPeriodique(ECB_FSR_INDEX, extraireDernierFSR, "Financial Stability Review"),
   };
 
   return async function fluxScraperECB(categorie) {
