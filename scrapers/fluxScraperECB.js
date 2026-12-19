@@ -18,6 +18,9 @@
 //                          (pages de decouverte + vraie date, voir scrapers/ecbLiens.js,
 //                          comme fedLiens.js)
 //
+// TOUS FORMATS : chaque document est lu selon son format reel (HTML, PDF, TXT) via
+// scrapers/lireDocument.js ; les liens acceptent .html, .pdf et .txt.
+//
 // Decision et conference sont deux documents distincts, comme statement et
 // conference de presse a la Fed. Avec l'ancien mapping (meme page pour les
 // deux), le dedoublonnage par hash faisait disparaitre la conference.
@@ -29,7 +32,8 @@
 
 import * as cheerio from "cheerio";
 import { fetchAvecRetry } from "./fetchUtils.js";
-import { extraireParagraphesDiscoursECB, assemblerDiscoursRecentsECB, normaliserLienECB } from "./ecbDiscours.js";
+import { lireDocument, paragraphesDepuisTexte, EXTENSIONS_DOCUMENT } from "./lireDocument.js";
+import { extraireParagraphesDiscoursDocument, assemblerDiscoursRecentsECB, normaliserLienECB } from "./ecbDiscours.js";
 import { extraireDernierFSR, extraireDernierBulletin, extraireDernierCompteRendu, extrairePubDatePage } from "./ecbLiens.js";
 
 const ECB_PRESS_RSS = "https://www.ecb.europa.eu/rss/press.html";
@@ -38,8 +42,11 @@ const ECB_ACCOUNTS_INDEX = "https://www.ecb.europa.eu/press/accounts/html/index.
 const ECB_BULLETIN_INDEX = "https://www.ecb.europa.eu/press/economic-bulletin/html/index.en.html";
 const ECB_FSR_INDEX = "https://www.ecb.europa.eu/press/financial-stability-publications/fsr/html/index.en.html";
 
-const RE_COMMUNIQUE_DECISION = /\/press\/pr\/date\/\d{4}\/html\/ecb\.mp\d{6}(?:_\d+)?~[0-9a-f]+\.en\.html?$/i;
-const RE_DECLARATION = /\/press\/press_conference\/monetary-policy-statement\/\d{4}\/html\/ecb\.is\d{6}(?:_\d+)?~[0-9a-f]+\.en\.html?$/i;
+// Tous formats : une meme publication peut etre servie en HTML, PDF ou TXT.
+const EXT = EXTENSIONS_DOCUMENT;
+const RE_COMMUNIQUE_DECISION = new RegExp(`\\/press\\/pr\\/date\\/\\d{4}\\/(?:html|pdf)\\/ecb\\.mp\\d{6}(?:_\\d+)?~[0-9a-f]+\\.en\\.(?:${EXT})$`, "i");
+const RE_DECLARATION = new RegExp(`\\/press\\/press_conference\\/monetary-policy-statement\\/\\d{4}\\/(?:html|pdf)\\/ecb\\.is\\d{6}(?:_\\d+)?~[0-9a-f]+\\.en\\.(?:${EXT})$`, "i");
+const RE_COMPTE_RENDU = new RegExp(`\\/press\\/accounts\\/\\d{4}\\/(?:html|pdf)\\/ecb\\.mg\\d{6}~[0-9a-f]+\\.en\\.(?:${EXT})$`, "i");
 
 async function lireItemsRSS(url) {
   const response = await fetchAvecRetry(url);
@@ -58,12 +65,6 @@ async function lireItemsRSS(url) {
   return items;
 }
 
-async function lirePageHTML(url) {
-  const response = await fetchAvecRetry(url);
-  if (!response.ok) throw new Error(`Échec scraping page ECB (${url}) : HTTP ${response.status}`);
-  return await response.text();
-}
-
 function paragraphesPage(html) {
   const $ = cheerio.load(html);
   const paragraphes = [];
@@ -74,13 +75,24 @@ function paragraphesPage(html) {
   return paragraphes.join("\n\n");
 }
 
+/** Texte d'un document lu, quel que soit son format (voir lireDocument.js). */
+function texteDocument(doc) {
+  return doc.format === "html" ? paragraphesPage(doc.html) : paragraphesDepuisTexte(doc.texte).join("\n\n");
+}
+
+/** Page de decouverte : toujours du HTML. */
+function htmlDocument(doc, url) {
+  if (doc.format !== "html") throw new Error(`Page de découverte attendue en HTML (${url}) : format reçu ${doc.format}`);
+  return doc.html;
+}
+
 /**
- * @param {object} [deps] - injectables pour les tests hors reseau
+ * @param {object} [deps] - injectables pour les tests hors reseau (lireRSS, lireDoc)
  */
 export function creerScraperFluxECB(deps = {}) {
   const {
     lireRSS: lireRSSBrut = () => lireItemsRSS(ECB_PRESS_RSS),
-    lirePage = lirePageHTML,
+    lireDoc = lireDocument,
   } = deps;
 
   // Les liens du flux contiennent "ecb.europa.eu//press" : normalises une fois pour toutes
@@ -90,39 +102,39 @@ export function creerScraperFluxECB(deps = {}) {
     const items = await lireRSS();
     const decision = items.find((it) => RE_COMMUNIQUE_DECISION.test(it.lien));
     if (!decision) throw new Error("Communiqué « Monetary policy decisions » : aucun item dans la fenêtre RSS actuelle");
-    return { texte: paragraphesPage(await lirePage(decision.lien)), pubDate: decision.pubDate, source: decision.lien };
+    return { texte: texteDocument(await lireDoc(decision.lien)), pubDate: decision.pubDate, source: decision.lien };
   }
 
   async function presseConference() {
     const items = await lireRSS();
     const declaration = items.find((it) => RE_DECLARATION.test(it.lien));
     if (!declaration) throw new Error("Monetary policy statement (with Q&A) : aucun item dans la fenêtre RSS actuelle");
-    return { texte: paragraphesPage(await lirePage(declaration.lien)), pubDate: declaration.pubDate, source: declaration.lien };
+    return { texte: texteDocument(await lireDoc(declaration.lien)), pubDate: declaration.pubDate, source: declaration.lien };
   }
 
   async function discours() {
     const items = await lireRSS();
-    return await assemblerDiscoursRecentsECB(items, async (url) => extraireParagraphesDiscoursECB(await lirePage(url)).join("\n\n"));
+    return await assemblerDiscoursRecentsECB(items, async (url) => extraireParagraphesDiscoursDocument(await lireDoc(url)).join("\n\n"));
   }
 
   // Comptes rendus : RSS d'abord (lien exact, meme fenetre que statement), puis page de
   // decouverte. Date = celle du nom du fichier (ecb.mgAAMMJJ).
-  const RE_COMPTE_RENDU = /\/press\/accounts\/\d{4}\/html\/ecb\.mg\d{6}~[0-9a-f]+\.en\.html$/i;
   async function minutes() {
     const items = await lireRSS();
     const compteRendu = items.find((it) => RE_COMPTE_RENDU.test(it.lien));
-    if (compteRendu) return { texte: paragraphesPage(await lirePage(compteRendu.lien)), pubDate: compteRendu.pubDate, source: compteRendu.lien };
-    const { url, pubDate } = extraireDernierCompteRendu(await lirePage(ECB_ACCOUNTS_INDEX));
-    return { texte: paragraphesPage(await lirePage(url)), pubDate, source: url };
+    if (compteRendu) return { texte: texteDocument(await lireDoc(compteRendu.lien)), pubDate: compteRendu.pubDate, source: compteRendu.lien };
+    const { url, pubDate } = extraireDernierCompteRendu(htmlDocument(await lireDoc(ECB_ACCOUNTS_INDEX), ECB_ACCOUNTS_INDEX));
+    return { texte: texteDocument(await lireDoc(url)), pubDate, source: url };
   }
 
   // Publications periodiques : dernier numero de la page de decouverte + vraie date de la page.
   async function publicationPeriodique(urlIndex, extraireLien, nom) {
-    const url = extraireLien(await lirePage(urlIndex));
-    const html = await lirePage(url);
-    const pubDate = extrairePubDatePage(html);
-    if (!pubDate) throw new Error(`${nom} : date de publication introuvable dans la page ${url} (document ignore plutot que date inventee)`);
-    return { texte: paragraphesPage(html), pubDate, source: url };
+    const url = extraireLien(htmlDocument(await lireDoc(urlIndex), urlIndex));
+    const doc = await lireDoc(url);
+    // La date vient de la meta de la page HTML ; un PDF n'en porte pas : erreur plutot que date inventee
+    const pubDate = doc.format === "html" ? extrairePubDatePage(doc.html) : null;
+    if (!pubDate) throw new Error(`${nom} : date de publication introuvable dans ${url} (format ${doc.format}) : document ignore plutot que date inventee`);
+    return { texte: texteDocument(doc), pubDate, source: url };
   }
 
   const CATEGORIES = {
