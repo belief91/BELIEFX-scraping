@@ -2,8 +2,8 @@
  * Service de scraping BELIEFX — déployé sur Render
  * ====================================================
  * AJOUT : route /scrape/central-bank (POST), qui manquait entièrement —
- * render-routes-stub.js n'avait jamais été branché dans ce fichier, d'où
- * le 404 systématique observé sur toutes les banques (Fed comme RBA).
+ * render-routes-stub.js n'avait jamais été branché dans ce fichier, d'où le
+ * 404 systématique observé sur toutes les banques (Fed comme RBA).
  * Nom de route volontairement sans "-statement" : "statement" n'est
  * qu'une des 6 valeurs possibles du paramètre `categorie`, pas le nom de
  * la route elle-même.
@@ -25,7 +25,7 @@ import * as cheerio from "cheerio";
 import { runGeopoliticalPipeline } from "./geopolitics/pipeline.js";
 
 import { scraperFed } from "./scrapers/scraperFed.js";
-import { scraperECB, scraperECBAvecMeta } from "./scrapers/scraperECB.js";
+import { scraperECB } from "./scrapers/scraperECB.js";
 import { scraperBoE } from "./scrapers/scraperBoE.js";
 import { scraperBoJ } from "./scrapers/scraperBoJ.js";
 import { scraperSNB } from "./scrapers/scraperSNB.js";
@@ -235,7 +235,13 @@ const SCRAPERS_META_PAR_BANQUE = {
     const { testScraperFed } = await import("./scrapers/testScraperFed.js");
     return testScraperFed(categorie);
   },
-  ECB: scraperECBAvecMeta,
+  // ECB : scraper de FLUX (statement = communique de decision, conference = declaration
+  // + Q&A, discours multiples avec locuteur). scraperECB.js (production par evenement)
+  // reste inchange. Voir scrapers/fluxScraperECB.js.
+  ECB: async (categorie) => {
+    const { fluxScraperECB } = await import("./scrapers/fluxScraperECB.js");
+    return fluxScraperECB(categorie);
+  },
 };
 
 app.post("/scrape/central-bank-meta", verifierSecret, async (req, res) => {
