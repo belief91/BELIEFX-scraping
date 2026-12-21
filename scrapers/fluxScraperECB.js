@@ -65,19 +65,36 @@ async function lireItemsRSS(url) {
   return items;
 }
 
-function paragraphesPage(html) {
+// Separateurs de section ("* * *", "***", "---") : jamais du contenu. Laisses tels quels, ils se
+// retrouvaient colles aux phrases voisines ("... securities. *** The Governing Council ...").
+const RE_SEPARATEUR = /^[\s*•·–—_=-]{2,}$/;
+
+/**
+ * Paragraphes d'une page. sansQuestions : retire les QUESTIONS DES JOURNALISTES de la conference
+ * de presse. Sur la page reelle (ecb.is261217, 21/12/2026) chaque question est un paragraphe
+ * ENTIEREMENT en gras, suivi de la reponse de la Presidente en texte normal. Sans ce filtre, une
+ * question comme "The deposit rate is now at least within touching distance of the level the ECB
+ * considers to be in the restrictive range" etait retenue puis citee comme preuve d'une position
+ * de la BCE alors que c'est la formulation d'un journaliste.
+ */
+function paragraphesPage(html, { sansQuestions = false } = {}) {
   const $ = cheerio.load(html);
   const paragraphes = [];
   $("main p").each((_, el) => {
     const texte = $(el).text().replace(/\s+/g, " ").trim();
-    if (texte.length > 0) paragraphes.push(texte);
+    if (texte.length === 0 || RE_SEPARATEUR.test(texte)) return;
+    if (sansQuestions && texte.length > 20) {
+      const gras = $(el).find("strong, b").text().replace(/\s+/g, " ").trim();
+      if (gras.length >= 0.9 * texte.length) return; // question d'un journaliste
+    }
+    paragraphes.push(texte);
   });
   return paragraphes.join("\n\n");
 }
 
 /** Texte d'un document lu, quel que soit son format (voir lireDocument.js). */
-function texteDocument(doc) {
-  return doc.format === "html" ? paragraphesPage(doc.html) : paragraphesDepuisTexte(doc.texte).join("\n\n");
+function texteDocument(doc, options) {
+  return doc.format === "html" ? paragraphesPage(doc.html, options) : paragraphesDepuisTexte(doc.texte).join("\n\n");
 }
 
 /** Page de decouverte : toujours du HTML. */
@@ -109,7 +126,7 @@ export function creerScraperFluxECB(deps = {}) {
     const items = await lireRSS();
     const declaration = items.find((it) => RE_DECLARATION.test(it.lien));
     if (!declaration) throw new Error("Monetary policy statement (with Q&A) : aucun item dans la fenêtre RSS actuelle");
-    return { texte: texteDocument(await lireDoc(declaration.lien)), pubDate: declaration.pubDate, source: declaration.lien };
+    return { texte: texteDocument(await lireDoc(declaration.lien), { sansQuestions: true }), pubDate: declaration.pubDate, source: declaration.lien };
   }
 
   async function discours() {
