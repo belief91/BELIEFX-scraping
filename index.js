@@ -14,7 +14,7 @@
  *
  * AJOUT (flux continu) : route /scrape/central-bank-meta (POST), meme
  * contrat que /scrape/central-bank mais retourne { texte, pubDate, source }.
- * La vraie date de publication ancre bc_reference cote test-trade-.
+ * La vraie date de publication ancre bc_reference côté test-trade-.
  * Une banque s'y ajoute (SCRAPERS_META_PAR_BANQUE) quand son scraper
  * expose scraperXxxAvecMeta ; /scrape/central-bank reste inchange.
  */
@@ -241,6 +241,12 @@ const SCRAPERS_META_PAR_BANQUE = {
   ECB: async (categorie) => {
     const { fluxScraperECB } = await import("./scrapers/fluxScraperECB.js");
     return fluxScraperECB(categorie);
+  },
+  // BoE : scraper de FLUX (resume et minutes separes, transcription sans les questions des
+  // journalistes, discours avec locuteur). scraperBoE.js (production par evenement) inchange.
+  BoE: async (categorie) => {
+    const { fluxScraperBoE } = await import("./scrapers/fluxScraperBoE.js");
+    return fluxScraperBoE(categorie);
   },
 };
 
