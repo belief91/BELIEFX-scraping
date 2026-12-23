@@ -42,6 +42,11 @@ const ECB_ACCOUNTS_INDEX = "https://www.ecb.europa.eu/press/accounts/html/index.
 const ECB_BULLETIN_INDEX = "https://www.ecb.europa.eu/press/economic-bulletin/html/index.en.html";
 const ECB_FSR_INDEX = "https://www.ecb.europa.eu/press/financial-stability-publications/fsr/html/index.en.html";
 
+const ecbListesAnnuelles = (annee) => [
+  `https://www.ecb.europa.eu/press/accounts/${annee}/html/index_include.en.html`,
+  `https://www.ecb.europa.eu/press/govcdec/mopo/${annee}/html/index_include.en.html`,
+];
+
 // Tous formats : une meme publication peut etre servie en HTML, PDF ou TXT.
 const EXT = EXTENSIONS_DOCUMENT;
 const RE_COMMUNIQUE_DECISION = new RegExp(`\\/press\\/pr\\/date\\/\\d{4}\\/(?:html|pdf)\\/ecb\\.mp\\d{6}(?:_\\d+)?~[0-9a-f]+\\.en\\.(?:${EXT})$`, "i");
@@ -134,13 +139,30 @@ export function creerScraperFluxECB(deps = {}) {
     return await assemblerDiscoursRecentsECB(items, async (url) => extraireParagraphesDiscoursDocument(await lireDoc(url)).join("\n\n"));
   }
 
+  // La page d'index des comptes rendus charge sa liste en JavaScript : son HTML ne contient aucun
+  // lien (constat du 23/12/2026, aucun compte rendu ingere). Les listes annuelles
+  // "index_include" sont, elles, en HTML statique. Annee precedente : debut janvier.
+  async function decouvrirCompteRendu() {
+    const annee = new Date().getUTCFullYear();
+    const pages = [ECB_ACCOUNTS_INDEX, ...[annee, annee - 1].flatMap((a) => ecbListesAnnuelles(a))];
+    const echecs = [];
+    for (const page of pages) {
+      try {
+        return extraireDernierCompteRendu(htmlDocument(await lireDoc(page), page));
+      } catch (err) {
+        echecs.push(`${page} : ${err.message}`);
+      }
+    }
+    throw new Error(`Compte rendu introuvable. ${echecs.join(" | ")}`);
+  }
+
   // Comptes rendus : RSS d'abord (lien exact, meme fenetre que statement), puis page de
   // decouverte. Date = celle du nom du fichier (ecb.mgAAMMJJ).
   async function minutes() {
     const items = await lireRSS();
     const compteRendu = items.find((it) => RE_COMPTE_RENDU.test(it.lien));
     if (compteRendu) return { texte: texteDocument(await lireDoc(compteRendu.lien)), pubDate: compteRendu.pubDate, source: compteRendu.lien };
-    const { url, pubDate } = extraireDernierCompteRendu(htmlDocument(await lireDoc(ECB_ACCOUNTS_INDEX), ECB_ACCOUNTS_INDEX));
+    const { url, pubDate } = await decouvrirCompteRendu();
     return { texte: texteDocument(await lireDoc(url)), pubDate, source: url };
   }
 
