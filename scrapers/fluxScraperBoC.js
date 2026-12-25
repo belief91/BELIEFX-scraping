@@ -2,7 +2,7 @@
 //
 // Flux continu de la Banque du Canada. Meme contrat que les flux Fed/ECB/BoE :
 // { texte, pubDate, source } (+ locuteur, autres pour les discours), 6 categories.
-// Structures verifiees sur bankofcanada.ca le 25/12/2026 (flux RSS 1.0/RDF, corps en .post-content).
+// Structures verifiees sur bankofcanada.ca le 25/12/2026 (flux RSS 1.0/RDF).
 //
 //   statement            : communique de decision (/fad-press-release-AAAA-MM-JJ/)
 //   presseConference     : declaration preliminaire (opening statement), sans les questions
@@ -59,10 +59,21 @@ async function lireItemsRSS(url) {
   return lireItemsXml(await response.text());
 }
 
+// Gabarits BoC : communiques et declarations ont leur texte dans .post-content ; deliberations, discours,
+// MPR et BOS non (production du 25/12 : « sans texte exploitable »). On prend le premier selecteur
+// qui rend du texte, au lieu de se fier a la seule presence du conteneur.
+const SELECTEURS_CORPS = [".post-content p, .post-content li", "main p", ".cfct-mod-content p", "#main-content p"];
+
+function paragraphesHtml(html) {
+  for (const selecteur of SELECTEURS_CORPS) {
+    const paragraphes = extraireParagraphesPropres(html, selecteur);
+    if (paragraphes.length > 0) return paragraphes;
+  }
+  return [];
+}
+
 export function texteDocumentBoC(doc) {
-  const paragraphes = doc.format === "html"
-    ? extraireParagraphesPropres(doc.html, cheerio.load(doc.html)(".post-content").length ? ".post-content p, .post-content li" : "main p")
-    : paragraphesDepuisTexte(doc.texte);
+  const paragraphes = doc.format === "html" ? paragraphesHtml(doc.html) : paragraphesDepuisTexte(doc.texte);
   // note de calendrier : contient « overnight rate » et passerait le filtre sans rien dire de la politique
   return paragraphes.filter((p) => !/^(?:The next scheduled date|Information note)/i.test(p)).join("\n\n");
 }
