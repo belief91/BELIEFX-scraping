@@ -58,8 +58,10 @@ async function scraperPage(url) {
 
 async function scraperStatement() {
   const items = await lireItemsRSS(BOC_PRESS_RELEASES_RSS);
-  if (items.length === 0) throw new Error("Rate Statement : aucun item dans le flux");
-  return await scraperPage(items[0].lien);
+  // le flux contient aussi des communiques hors decision (concours, nominations...)
+  const decision = items.find((it) => /\/fad-press-release-/i.test(it.lien));
+  if (!decision) throw new Error("Rate Statement : aucun communiqué de décision dans le flux");
+  return await scraperPage(decision.lien);
 }
 
 async function scraperPresseConference() {
