@@ -253,6 +253,11 @@ const SCRAPERS_META_PAR_BANQUE = {
     const { fluxScraperBoC } = await import("./scrapers/fluxScraperBoC.js");
     return fluxScraperBoC(categorie);
   },
+  // BoJ : scraper de FLUX (decision, minutes, conference traduite sans les questions, discours, Outlook, Opinions).
+  BoJ: async (categorie) => {
+    const { fluxScraperBoJ } = await import("./scrapers/fluxScraperBoJ.js");
+    return fluxScraperBoJ(categorie);
+  },
 };
 
 app.post("/scrape/central-bank-meta", verifierSecret, async (req, res) => {
