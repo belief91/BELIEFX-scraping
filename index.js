@@ -258,6 +258,11 @@ const SCRAPERS_META_PAR_BANQUE = {
     const { fluxScraperBoJ } = await import("./scrapers/fluxScraperBoJ.js");
     return fluxScraperBoJ(categorie);
   },
+  // RBA : scraper de FLUX (decision, minutes, conference sans les questions, discours, SMP, FSR).
+  RBA: async (categorie) => {
+    const { fluxScraperRBA } = await import("./scrapers/fluxScraperRBA.js");
+    return fluxScraperRBA(categorie);
+  },
 };
 
 app.post("/scrape/central-bank-meta", verifierSecret, async (req, res) => {
@@ -311,6 +316,22 @@ app.post("/scrape/test-central-bank", verifierSecret, async (req, res) => {
   }
 });
 
+// Auto-controle reel depuis Render : SELFTEST_FLUX=RBA ecrit dans les logs le resultat de chaque
+// categorie au demarrage (aucun effet si la variable est absente).
+async function autoControleFlux(banque) {
+  const scraper = SCRAPERS_META_PAR_BANQUE[banque];
+  if (!scraper) return console.log(`[selftest] banque inconnue : ${banque}`);
+  for (const categorie of ["statement", "minutes", "presseConference", "discours", "monetaryPolicyReport", "beigeBook"]) {
+    try {
+      const r = await scraper(categorie);
+      console.log(`[selftest] ${banque}/${categorie} OK ${r.texte.length} car. | ${r.pubDate} | ${r.source}${r.autres ? ` | +${r.autres.length} autres` : ""} | ${r.texte.slice(0, 120).replace(/\n+/g, " ")}`);
+    } catch (error) {
+      console.log(`[selftest] ${banque}/${categorie} ERREUR ${error.message}`);
+    }
+  }
+}
+
 app.listen(PORT, () => {
   console.log(`Service de scraping BELIEFX démarré sur le port ${PORT}`);
+  if (process.env.SELFTEST_FLUX) autoControleFlux(process.env.SELFTEST_FLUX);
 });
