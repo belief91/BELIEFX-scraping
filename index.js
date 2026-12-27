@@ -263,6 +263,11 @@ const SCRAPERS_META_PAR_BANQUE = {
     const { fluxScraperRBA } = await import("./scrapers/fluxScraperRBA.js");
     return fluxScraperRBA(categorie);
   },
+  // SNB : scraper de FLUX (decision, Summary, remarques de conference, discours, bulletin trimestriel).
+  SNB: async (categorie) => {
+    const { fluxScraperSNB } = await import("./scrapers/fluxScraperSNB.js");
+    return fluxScraperSNB(categorie);
+  },
 };
 
 app.post("/scrape/central-bank-meta", verifierSecret, async (req, res) => {
