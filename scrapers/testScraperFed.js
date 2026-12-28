@@ -13,6 +13,7 @@
 //
 // Route Render associée : POST /scrape/test-central-bank
 
+import { nettoyerTranscriptionFed, retirerMentionEmbargo } from "./fedPresse.js";
 import * as cheerio from "cheerio";
 import { createRequire } from "module";
 import { fetchAvecRetry } from "./fetchUtils.js";
@@ -121,7 +122,7 @@ async function testStatement() {
   const items = await lireItemsRSS(FED_MONETARY_RSS);
   const statement = items.find((it) => it.titre.toLowerCase().includes("fomc statement"));
   if (!statement) throw new Error("FOMC Statement : aucun item trouvé dans le flux");
-  return { texte: await scraperPage(statement.lien), pubDate: statement.pubDate, source: statement.lien };
+  return { texte: retirerMentionEmbargo(await scraperPage(statement.lien)), pubDate: statement.pubDate, source: statement.lien };
 }
 
 async function testMinutes() {
@@ -142,7 +143,7 @@ async function testPresseConference() {
   if (!match) throw new Error(`Date non extractible de l'URL statement : ${statement.lien}`);
 
   const urlPDF = `https://www.federalreserve.gov/mediacenter/files/FOMCpresconf${match[1]}.pdf`;
-  return { texte: await extraireTextePDF(urlPDF), pubDate: statement.pubDate, source: urlPDF };
+  return { texte: nettoyerTranscriptionFed(await extraireTextePDF(urlPDF)), pubDate: statement.pubDate, source: urlPDF };
 }
 
 // FIX (12/12/2026) : lecture des N discours les plus recents (et non du seul
