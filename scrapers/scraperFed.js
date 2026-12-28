@@ -22,6 +22,7 @@
 // jour en GMT+3 (Indian/Antananarivo), cohérent avec la convention de
 // date déjà utilisée partout ailleurs dans le projet (test-trade-).
 
+import { nettoyerTranscriptionFed, retirerMentionEmbargo } from "./fedPresse.js";
 import * as cheerio from "cheerio";
 import { createRequire } from "module";
 import { fetchAvecRetry } from "./fetchUtils.js";
@@ -164,7 +165,7 @@ async function scraperStatement() {
   if (!estPublieAujourdhui(statement.pubDate)) {
     throw new Error(`FOMC Statement : le dernier item du flux date du ${statement.pubDate}, pas d'aujourd'hui — pas encore publié.`);
   }
-  return await scraperPage(statement.lien);
+  return retirerMentionEmbargo(await scraperPage(statement.lien));
 }
 
 async function scraperMinutes() {
@@ -202,7 +203,7 @@ async function scraperPresseConference() {
 
   const date = match[1];
   const urlPDF = `https://www.federalreserve.gov/mediacenter/files/FOMCpresconf${date}.pdf`;
-  return await extraireTextePDF(urlPDF);
+  return nettoyerTranscriptionFed(await extraireTextePDF(urlPDF));
 }
 
 /**
