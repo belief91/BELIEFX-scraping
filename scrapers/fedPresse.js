@@ -41,7 +41,7 @@ export function nettoyerTranscriptionFed(texte) {
   return president.length > 0 ? president.join("\n\n") : aplatir(lignes);
 }
 
-/** Retire la mention d'embargo en tete du communique ("For release at 2:00 p.m. EST"). */
+/** Retire la mention d'embargo en tete du communique, precedee ou non de la date. */
 export function retirerMentionEmbargo(texte) {
-  return String(texte || "").replace(/^\s*For (?:immediate )?release(?: at [^\n]*?[ECMP][SD]T)?\s*/i, "");
+  return String(texte || "").replace(/^\s*(?:[A-Z][a-z]+ \d{1,2}, \d{4}\s+)?For (?:immediate )?release(?: at [^\n]*?[ECMP][SD]T)?\s*/, "");
 }

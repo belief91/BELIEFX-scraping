@@ -22,4 +22,5 @@ assert.strictEqual(t, "Good day. Inflation remains elevated. We will act.\n\nSo,
 assert.strictEqual(nettoyerTranscriptionFed("Opening remarks\nRates are unchanged."), "Opening remarks Rates are unchanged.");
 assert.strictEqual(retirerMentionEmbargo("For release at 2:00 p.m. EST\n\nThe Committee decided."), "The Committee decided.");
 assert.strictEqual(retirerMentionEmbargo("The Committee decided."), "The Committee decided.");
+assert.strictEqual(retirerMentionEmbargo("December 09, 2026\n\nFor release at 2:00 p.m. EST\n\nThe Committee decided."), "The Committee decided.");
 console.log("test-fed-presse : OK");
